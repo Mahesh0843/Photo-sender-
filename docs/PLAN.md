@@ -174,6 +174,28 @@ The cloud keeps only ~400 KB copies (2048 px). Originals are served like this:
 
 ---
 
+## 7b. Live capture: camera → app → Drive (v2)
+
+```
+Camera ──(Wi-Fi via brand app / camera FTP / USB-C cable)──► Our Android app (photographer's phone)
+                                                         ├─ small copy + face data ──► our cloud (immediately, works on 4G/5G)
+                                                         └─ original ──► photographer's Google Drive (only on Wi-Fi, or later)
+```
+
+| Camera → phone link | Works with | Notes |
+|---|---|---|
+| Brand app auto-transfer (Canon Camera Connect, Sony Creators' App, Nikon SnapBridge, Fujifilm XApp) | Most cameras since ~2018 | Easiest. Often sends reduced-size JPEGs, which is enough for the live gallery. Slow for bursts |
+| Camera's built-in **FTP** → FTP server inside our app | Pro bodies (e.g. Canon R5/R6 II/R3, Sony A7 IV/A1/A9, Nikon Z8/Z9) | Fast and reliable. Used by sports and event photographers |
+| **USB-C cable** to the phone (PTP) | Almost all cameras | Most reliable, but the photographer is tethered to the phone |
+| Camera's own cloud (e.g. Canon image.canon → Google Drive) | Some Canon models | No app needed, but processing then happens on our server (pulled from Drive) |
+
+- Uploads are **queued and resumable**: bad venue network only delays them.
+- Small copies over mobile data: ~1,000 photos/hour ≈ 400 MB/hour, which is fine on 4G/5G. Originals (15 MB+ each) go to Drive only on Wi-Fi.
+- **Live first, edited later:** live photos appear for guests within minutes. When the photographer later uploads the edited set from the laptop, an edited photo **replaces** its live version, matched by file name.
+- Use Google Drive, not Google Photos: third-party apps can no longer read a Google Photos library, and Photos may compress.
+
+---
+
 ## 8. Business model (draft)
 
 | Plan | For | Limits (example) |
