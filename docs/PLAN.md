@@ -175,9 +175,9 @@ Charge in INR through Razorpay. Final numbers come after measuring real per-even
 
 | Week | Deliverable |
 |---|---|
+| 0 | **Step 0:** test YuNet + SFace matching accuracy and in-browser speed on a real wedding photo set |
 | 1 | Repo setup, Next.js + FastAPI skeleton, Postgres/pgvector, R2 bucket, auth for photographers |
 | 2 | Events and albums CRUD, presigned multipart bulk upload, upload progress UI |
-| 0 | **Step 0:** test YuNet + SFace matching accuracy and in-browser speed on a real wedding photo set |
 | 3 | In-browser uploader processing (thumbnails, web copies, EXIF, watermark), full gallery view |
 | 4 | In-browser face detection + embeddings (YuNet + SFace), server-side vector search, threshold tuning |
 | 5 | Guest flow: QR, PIN, consent, selfie, matches, download and ZIP |
