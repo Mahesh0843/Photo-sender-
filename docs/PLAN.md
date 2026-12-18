@@ -6,6 +6,19 @@ An event photo-sharing platform for weddings and other events. The photographer 
 
 ---
 
+## Final decision (summary)
+
+**Hybrid: AI on the photographer's device, small cloud for guests.**
+
+1. **Customer:** photographers and studios, on a monthly plan.
+2. **AI:** YuNet + SFace (free, commercial use allowed), run on the photographer's device in the browser uploader. No per-photo fees.
+3. **Storage:** originals stay with the photographer. The cloud keeps only ~400 KB web copies and the face data, about 4 GB per wedding instead of ~150 GB.
+4. **Cloud:** one small server (FastAPI + Postgres/pgvector) plus Cloudflare R2. It only searches and serves guests.
+5. **Uploads:** MVP is a browser uploader on the laptop (edited photos). v2 adds an Android app for live upload from the camera during the event.
+6. **First step:** Step 0, which tests matching accuracy and in-browser speed on a real wedding photo set before building the product.
+
+---
+
 ## 1. Users & core flows
 
 ### Photographer / studio (paying customer)
@@ -51,9 +64,10 @@ An event photo-sharing platform for weddings and other events. The photographer 
          API (FastAPI)  ─── Postgres + pgvector         │ originals, web copies, thumbnails
               │                                        │
          Job queue (Redis) ──► Workers ────────────────┘
-                                 ├─ image worker: EXIF fix, resize → WebP/JPEG, watermark
-                                 └─ face worker: detect → align → 128-d embedding → pgvector
+                                 └─ light jobs only: ZIP builds, clustering, cleanup
 ```
+
+**Edge processing (decided):** resizing, watermarking, face detection and the 128-d embeddings run on the **photographer's device**, in the browser uploader (OpenCV.js / ONNX Runtime Web; Android app in v2). Only the web copy (~400 KB), the thumbnail and the face data are uploaded, tagged with the model version. Originals never go to the cloud.
 
 **Recommended stack**
 - **Frontend:** Next.js (React) + Tailwind, built as a PWA. Mobile-first, with camera capture through `<input capture>` / `getUserMedia`.
@@ -163,8 +177,9 @@ Charge in INR through Razorpay. Final numbers come after measuring real per-even
 |---|---|
 | 1 | Repo setup, Next.js + FastAPI skeleton, Postgres/pgvector, R2 bucket, auth for photographers |
 | 2 | Events and albums CRUD, presigned multipart bulk upload, upload progress UI |
-| 3 | Image worker (thumbnails, web copies, EXIF, watermark), full gallery view |
-| 4 | Face indexing worker (YuNet + SFace) behind the provider interface, threshold tuning |
+| 0 | **Step 0:** test YuNet + SFace matching accuracy and in-browser speed on a real wedding photo set |
+| 3 | In-browser uploader processing (thumbnails, web copies, EXIF, watermark), full gallery view |
+| 4 | In-browser face detection + embeddings (YuNet + SFace), server-side vector search, threshold tuning |
 | 5 | Guest flow: QR, PIN, consent, selfie, matches, download and ZIP |
 | 6 | Hardening, test with one real wedding set, deploy, **MVP launch with 2–3 friendly photographers** |
 | 7–10 | Branding, Drive import, WhatsApp alerts, Razorpay, analytics, retention jobs |
@@ -184,7 +199,5 @@ Charge in INR through Razorpay. Final numbers come after measuring real per-even
 
 ## 11. Open questions
 
-1. Primary customer: **photographers (B2B SaaS)** or **couples (B2C, per event)**?
-2. Tech stack preference: is the Next.js + FastAPI + Postgres setup above acceptable?
-3. Product name and domain.
-4. Hosting budget and cloud account (AWS / GCP / Cloudflare).
+1. Product name and domain.
+2. A sample wedding photo set (with permission) for Step 0.
