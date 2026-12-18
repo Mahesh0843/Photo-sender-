@@ -158,6 +158,22 @@ Face embeddings are **biometric personal data**. India's **Digital Personal Data
 
 ---
 
+## 7a. How guests get original photos
+
+The cloud keeps only ~400 KB copies (2048 px). Originals are served like this:
+
+| Level | What the guest gets | Where it's stored | When |
+|---|---|---|---|
+| **Standard** (default) | 2048 px copy, ~400 KB | Our R2 | Always. Enough for phones, WhatsApp and Instagram |
+| **Original** | Full-size file from the camera | **Photographer's own Google Drive** | The uploader also puts originals into the photographer's Drive (`drive.file` scope, so the app can only see files it created). "Download original" gives a per-file Drive link |
+| **On request** (v2, for photographers without Drive) | Full-size file | Uploaded to R2 temporarily (7 days), then deleted | Guest taps "Request original", and the photographer's uploader sends just that file the next time it's online |
+
+- The photographer chooses per event: originals on/off, Drive or on-request.
+- Only requested files ever reach our cloud, so storage stays small.
+- The couple gets the full set the usual way (the photographer's Drive / pen drive).
+
+---
+
 ## 8. Business model (draft)
 
 | Plan | For | Limits (example) |
@@ -182,7 +198,7 @@ Charge in INR through Razorpay. Final numbers come after measuring real per-even
 | 4 | In-browser face detection + embeddings (YuNet + SFace), server-side vector search, threshold tuning |
 | 5 | Guest flow: QR, PIN, consent, selfie, matches, download and ZIP |
 | 6 | Hardening, test with one real wedding set, deploy, **MVP launch with 2–3 friendly photographers** |
-| 7–10 | Branding, Drive import, WhatsApp alerts, Razorpay, analytics, retention jobs |
+| 7–10 | Originals via photographer's Google Drive, branding, Drive import, WhatsApp alerts, Razorpay, analytics, retention jobs |
 | 11–16 | Live upload, People clusters, couple co-admin, multiple languages, custom domains |
 
 ---
