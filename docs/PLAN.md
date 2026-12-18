@@ -52,7 +52,7 @@ An event photo-sharing platform for weddings and other events. The photographer 
               │                                        │
          Job queue (Redis) ──► Workers ────────────────┘
                                  ├─ image worker: EXIF fix, resize → WebP/JPEG, watermark
-                                 └─ face worker: detect → align → 512-d embedding → pgvector
+                                 └─ face worker: detect → align → 128-d embedding → pgvector
 ```
 
 **Recommended stack**
@@ -61,10 +61,10 @@ An event photo-sharing platform for weddings and other events. The photographer 
 - **DB:** **Postgres + pgvector** for events, photos and face embeddings, with an HNSW index. One DB until we pass millions of faces.
 - **Queue:** Redis + Celery (or RQ).
 - **Storage:** Cloudflare **R2** (no egress fees, which matters because guests download a lot) or S3. Uploads go straight from the browser to storage with **presigned multipart URLs**, so the API never handles the image bytes.
-- **Face recognition:** see §4.
+- **Face recognition:** OpenCV YuNet + SFace, free and running on CPU (see §4).
 - **Messaging:** WhatsApp Business Cloud API (Meta), through a BSP such as Gupshup or Interakt, or directly. Uses template messages.
 - **Payments:** Razorpay (UPI, cards).
-- **Hosting:** frontend on Vercel. API and workers on a single VPS or AWS/GCP, plus a GPU spot instance or serverless GPU for face jobs when there is a backlog.
+- **Hosting:** frontend on Vercel. No GPU needed. Low-cost start: one 4–8 vCPU VPS (e.g. Hetzner or Oracle Cloud's Always Free ARM instance) runs the API, workers, Postgres and Redis. Storage on R2 (10 GB free, then pay as you grow).
 
 ---
 
@@ -73,7 +73,7 @@ An event photo-sharing platform for weddings and other events. The photographer 
 **Indexing (per uploaded photo)**
 1. Fix the EXIF orientation and make a downscaled copy (~1600 px) for detection.
 2. **Detect faces.** Drop faces smaller than about 40 px and blurry ones.
-3. **Align, then embed** each face as a 512-d vector, and store it with the bounding box and a quality score.
+3. **Align, then embed** each face as a 128-d vector (SFace), and store it with the bounding box and a quality score.
 4. Optionally, after the upload batch, **cluster** the event's faces (HDBSCAN/DBSCAN on cosine distance). This gives a "People" view and faster, more robust matching.
 
 **Search (guest selfie)**
@@ -82,14 +82,20 @@ An event photo-sharing platform for weddings and other events. The photographer 
 3. If clustering is used: match the selfie to a cluster and return every photo in that cluster. This recall is better, because the guest is also found in side profiles that look like other photos of them.
 4. Return results grouped by function. **Do not store the selfie** after the search: keep only its embedding for the guest session, then delete it.
 
-**Model options (decision needed)**
-| Option | Pros | Cons |
-|---|---|---|
-| **AWS Rekognition** (IndexFaces + SearchFacesByImage, one collection per event) | Fastest to ship, no GPU ops, licensed for commercial use | Pay per image (indexing 10k photos per wedding adds up), data sits with AWS |
-| **Self-hosted open models** (e.g. RetinaFace/SCRFD detector + ArcFace-style embedder) | Cheapest at scale, full control | **Check the licence of the model weights.** InsightFace's pretrained packs are for non-commercial research use only, so a commercial product needs commercially licensed weights or our own training |
-| dlib / `face_recognition` | Simple, CPU only, permissive licence | Weaker on small, side-on or low-light faces, which are common at weddings |
+**Model choice: free and open-source (decided)**
 
-**Recommendation:** ship the MVP on **AWS Rekognition** to prove the product and the pricing. Keep the "face provider" behind an interface, and move to a self-hosted, commercially licensed model once volume justifies it.
+AWS Rekognition is not free to keep running. New AWS accounts only get trial credits, and after that it is billed per image, so it is **not used**.
+
+| Role | Model | License | Notes |
+|---|---|---|---|
+| Face detection | **YuNet** (OpenCV Zoo) | MIT | Fast on CPU and good on small faces. Built into OpenCV as `cv2.FaceDetectorYN` |
+| Face embedding | **SFace** (OpenCV Zoo) | Apache 2.0 | 128-d vector, about 99.4% on the LFW benchmark. Built in as `cv2.FaceRecognizerSF` |
+| Upgrade path (later) | Stronger ArcFace-class models with **commercially usable** weights | Check per model | For better accuracy in low light and side-on faces |
+
+- Both models are a few MB each. They run on a **normal CPU, with no GPU and no per-image fees**: the only cost is the server.
+- Avoid for a paid product: InsightFace's pretrained packs (`buffalo_l` etc.), which are for **non-commercial use only**. They are fine for private experiments.
+- Keep the face code behind a small `FaceProvider` interface, so the model can be swapped later without touching the rest of the app.
+- The embedding column becomes `vector(128)` for SFace.
 
 **Accuracy targets:** at least 90% recall for frontal and partial faces, and fewer than 2% wrong photos shown. Tune the threshold on 2–3 real wedding sets before launch.
 
@@ -105,8 +111,8 @@ events(id, studio_id, name, slug, date_from, date_to, pin_hash,
 albums(id, event_id, name, sort_order)                        -- Haldi, Wedding...
 photos(id, event_id, album_id, storage_key, web_key, thumb_key,
        width, height, taken_at, faces_indexed bool, hidden bool)
-faces(id, photo_id, event_id, bbox, quality, embedding vector(512), cluster_id)
-guest_sessions(id, event_id, phone?, selfie_embedding vector(512),
+faces(id, photo_id, event_id, bbox, quality, embedding vector(128), cluster_id)
+guest_sessions(id, event_id, phone?, selfie_embedding vector(128),
                consent_at, created_at, expires_at)
 matches(guest_session_id, photo_id, score)
 downloads(id, event_id, guest_session_id?, photo_id?, kind, created_at)
@@ -133,8 +139,8 @@ Face embeddings are **biometric personal data**. India's **Digital Personal Data
 - A typical Indian wedding has **5k–30k photos**. A 24 MP JPEG is about 8–20 MB, so plan for **100–400 GB of originals** per wedding.
 - Serve guests **web copies** (about 2048 px WebP/JPEG, ~300–600 KB) and thumbnails (~400 px). Originals are downloadable only if the photographer allows it.
 - ZIP downloads are made **asynchronously** by a worker and uploaded to storage, which then sends a link. They are never built inside the request.
-- Indexing throughput target: about 10k photos in under 30 minutes, on GPU workers or with parallel Rekognition calls.
-- Per-event cost has three parts: storage (GB-months), face indexing (per image) and egress (≈0 on R2). Price the plans with this in mind.
+- Indexing throughput: on CPU, roughly 5–15 photos per second per worker, depending on resolution and core count. So a 10k-photo wedding takes about 15–40 minutes on one 8-core server; add workers to go faster. Measure this in week 4.
+- Per-event cost has two parts: storage (GB-months) and server time. Face indexing has no per-image fee, and egress is ≈0 on R2. Price the plans with this in mind.
 
 ---
 
@@ -158,7 +164,7 @@ Charge in INR through Razorpay. Final numbers come after measuring real per-even
 | 1 | Repo setup, Next.js + FastAPI skeleton, Postgres/pgvector, R2 bucket, auth for photographers |
 | 2 | Events and albums CRUD, presigned multipart bulk upload, upload progress UI |
 | 3 | Image worker (thumbnails, web copies, EXIF, watermark), full gallery view |
-| 4 | Face indexing worker and provider interface (Rekognition), threshold tuning |
+| 4 | Face indexing worker (YuNet + SFace) behind the provider interface, threshold tuning |
 | 5 | Guest flow: QR, PIN, consent, selfie, matches, download and ZIP |
 | 6 | Hardening, test with one real wedding set, deploy, **MVP launch with 2–3 friendly photographers** |
 | 7–10 | Branding, Drive import, WhatsApp alerts, Razorpay, analytics, retention jobs |
@@ -179,7 +185,6 @@ Charge in INR through Razorpay. Final numbers come after measuring real per-even
 ## 11. Open questions
 
 1. Primary customer: **photographers (B2B SaaS)** or **couples (B2C, per event)**?
-2. Face engine for the MVP: **AWS Rekognition** (faster to ship) or **self-hosted** (cheaper, but more work)?
-3. Tech stack preference: is the Next.js + FastAPI + Postgres setup above acceptable?
-4. Product name and domain.
-5. Hosting budget and cloud account (AWS / GCP / Cloudflare).
+2. Tech stack preference: is the Next.js + FastAPI + Postgres setup above acceptable?
+3. Product name and domain.
+4. Hosting budget and cloud account (AWS / GCP / Cloudflare).
